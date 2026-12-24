@@ -92,6 +92,17 @@
   </section>
 
   <section>
+    <div class="t">저장</div>
+    <div class="help" style="margin-top:0">옮길 때마다 이 기기 브라우저에 자동 저장 · 다른 폰·PC에서 같은 배치를 보려면 「배치 링크」</div>
+    <div class="row">
+      <button id="bLink">🔗 배치 링크 보내기</button>
+      <button id="bPng">🖼 그림으로 저장</button>
+    </div>
+    <input id="linkBox" readonly hidden style="margin-top:6px;font-size:12px">
+    <div id="saveMsg" class="help"></div>
+  </section>
+
+  <section>
     <button id="bReset">처음 배치로 되돌리기</button>
   </section>
 
@@ -348,7 +359,23 @@ let items = [];
 let selected = null;
 let uid = 1;
 
+function encodeLayout() {
+  const arr = items.map(f => [f.name, f.w, f.d, f.h, Math.round(f.x), Math.round(f.z), f.rot, f.color]);
+  const bytes = new TextEncoder().encode(JSON.stringify(arr));
+  let s = ''; bytes.forEach(b => s += String.fromCharCode(b));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function decodeLayout(code) {
+  try {
+    const s = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
+    const arr = JSON.parse(new TextDecoder().decode(Uint8Array.from(s, c => c.charCodeAt(0))));
+    if (!Array.isArray(arr)) return null;
+    return arr.map(a => ({ name: String(a[0]), w: +a[1], d: +a[2], h: +a[3], x: +a[4], z: +a[5], rot: a[6] ? 1 : 0, color: a[7] }));
+  } catch (e) { return null; }
+}
 function load() {
+  const m = location.hash.match(/(?:^#|&)l=([A-Za-z0-9_-]+)/);
+  if (m) { const l = decodeLayout(m[1]); if (l && l.length) return l; }
   try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (Array.isArray(s) && s.length) return s; } catch (e) {}
   return JSON.parse(JSON.stringify(DEFAULT));
 }
@@ -536,6 +563,25 @@ function removeItem(f) {
   fGroup.remove(f.mesh); fGroup.remove(f.label);
   items = items.filter(g => g !== f); selected = null; save(); refreshUI();
 }
+function msg(t) { $('saveMsg').textContent = t; }
+$('bLink').onclick = async () => {
+  const url = location.href.split('#')[0] + '#l=' + encodeLayout();
+  const box = $('linkBox'); box.hidden = false; box.value = url;
+  if (navigator.share && /Mobi|Android|iPhone/i.test(navigator.userAgent)) {
+    try { await navigator.share({ title: '신혼집 가구 배치', url }); msg('보내기 창을 열었음'); return; } catch (e) {}
+  }
+  try { await navigator.clipboard.writeText(url); msg('✅ 링크 복사됨 · 카톡 등에 붙여 넣기'); }
+  catch (e) { box.select(); msg('위 칸의 링크를 길게 눌러 복사'); }
+};
+$('bPng').onclick = () => {
+  renderer.render(scene, cam);
+  const a = document.createElement('a');
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  a.download = `가구배치_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.png`;
+  a.href = renderer.domElement.toDataURL('image/png');
+  document.body.appendChild(a); a.click(); a.remove();
+  msg('✅ 그림 내려받음 (지금 화면 그대로)');
+};
 $('bReset').onclick = () => {
   for (const f of [...items]) { fGroup.remove(f.mesh); fGroup.remove(f.label); }
   items = []; selected = null; try { localStorage.removeItem(KEY); } catch (e) {}
@@ -648,7 +694,8 @@ resize();
 
 // ---------- 시작 ----------
 for (const o of load()) addItem(o);
-if (/top/.test(location.hash)) setMode('top');
+save();
+if (/(^#|&)top(&|$)/.test(location.hash)) setMode('top');
 const sel0 = location.hash.match(/sel=(\d+)/);
 selected = sel0 ? items[+sel0[1]] || null : null;
 refreshUI();
