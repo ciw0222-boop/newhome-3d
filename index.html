@@ -64,8 +64,8 @@
     <div class="t">고른 가구</div>
     <input id="sName">
     <div class="dims">
-      <label>가로<input id="sW" type="number" step="10" min="50"></label>
-      <label>깊이<input id="sD" type="number" step="10" min="50"></label>
+      <label><span id="sWl">가로</span><input id="sW" type="number" step="10" min="50"></label>
+      <label id="sDl">깊이<input id="sD" type="number" step="10" min="50"></label>
       <label>높이<input id="sH" type="number" step="10" min="10"></label>
     </div>
     <div class="row">
@@ -79,10 +79,14 @@
   <section>
     <div class="t">가구 넣기</div>
     <select id="aPre"></select>
+    <div class="row">
+      <button id="shBox" class="on">⬜ 네모</button>
+      <button id="shCir">⚪ 원형</button>
+    </div>
     <input id="aName" placeholder="이름" style="margin-top:6px">
     <div class="dims">
-      <label>가로<input id="aW" type="number" step="10" min="50"></label>
-      <label>깊이<input id="aD" type="number" step="10" min="50"></label>
+      <label><span id="aWl">가로</span><input id="aW" type="number" step="10" min="50"></label>
+      <label id="aDl">깊이<input id="aD" type="number" step="10" min="50"></label>
       <label>높이<input id="aH" type="number" step="10" min="10"></label>
     </div>
     <button id="bAdd" class="main">+ 넣기 (오른쪽 「놓아 볼 가구」 칸에 생김)</button>
@@ -131,6 +135,7 @@
       <li>큰 방 위 경계: 화장실 쪽 벽 1800 + 250?(벽 두께로 봐서 벽으로 그림) + 넓은 문틀 1600 + 550</li>
       <li>오른쪽 줄: 현관 1200 · 싱크대 2200 · 렌지장 600(어림) · 850, 큰 방까지 남는 50은 벽</li>
       <li>방 문 아래 320?(2300 − 1280 − 700)은 실측표에서도 확인 필요</li>
+      <li>원형 가구: 지름 · 높이로 넣고, 벽·문 열림·다른 가구에 걸리는지는 원 모양 그대로 계산</li>
       <li>주황 부채꼴 = 문이 열리며 쓰는 자리. 가구가 들어가면 「걸림」</li>
       <li>4200과 조금씩 다른 합(3950 · 4000)은 벽 두께로 봄</li>
       <li>배치는 이 기기 브라우저에 저장 · v7 때 만든 배치 링크는 큰 방·베란다가 400 위로 올라가 자리가 어긋남</li>
@@ -383,7 +388,7 @@ let selected = null;
 let uid = 1;
 
 function encodeLayout() {
-  const arr = items.map(f => [f.name, f.w, f.d, f.h, Math.round(f.x), Math.round(f.z), f.rot, f.color]);
+  const arr = items.map(f => { const a = [f.name, f.w, f.d, f.h, Math.round(f.x), Math.round(f.z), f.rot, f.color]; if (f.shape === 'circle') a.push('c'); return a; });
   const bytes = new TextEncoder().encode(JSON.stringify(arr));
   let s = ''; bytes.forEach(b => s += String.fromCharCode(b));
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -393,7 +398,7 @@ function decodeLayout(code) {
     const s = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
     const arr = JSON.parse(new TextDecoder().decode(Uint8Array.from(s, c => c.charCodeAt(0))));
     if (!Array.isArray(arr)) return null;
-    return arr.map(a => ({ name: String(a[0]), w: +a[1], d: +a[2], h: +a[3], x: +a[4], z: +a[5], rot: a[6] ? 1 : 0, color: a[7] }));
+    return arr.map(a => ({ name: String(a[0]), w: +a[1], d: +a[2], h: +a[3], x: +a[4], z: +a[5], rot: a[6] ? 1 : 0, color: a[7], shape: a[8] === 'c' ? 'circle' : 'box' }));
   } catch (e) { return null; }
 }
 function load() {
@@ -403,15 +408,17 @@ function load() {
   return JSON.parse(JSON.stringify(DEFAULT));
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(items.map(({ name, w, d, h, x, z, rot, color }) => ({ name, w, d, h, x, z, rot, color })))); } catch (e) {}
+  try { localStorage.setItem(KEY, JSON.stringify(items.map(({ name, w, d, h, x, z, rot, color, shape }) => ({ name, w, d, h, x, z, rot, color, shape })))); } catch (e) {}
 }
 
 const fGroup = new THREE.Group(); scene.add(fGroup);
 function addItem(o) {
-  const f = { id: uid++, name: o.name, w: +o.w, d: +o.d, h: +o.h, x: +o.x, z: +o.z, rot: o.rot ? 1 : 0, color: o.color || COLORS[(uid - 2) % COLORS.length] };
+  const f = { id: uid++, name: o.name, w: +o.w, d: +o.d, h: +o.h, x: +o.x, z: +o.z, rot: o.rot ? 1 : 0, color: o.color || COLORS[(uid - 2) % COLORS.length], shape: o.shape === 'circle' ? 'circle' : 'box' };
+  if (f.shape === 'circle') { f.d = f.w; f.rot = 0; }
   const mat = new THREE.MeshStandardMaterial({ color: f.color, roughness: 0.6, transparent: true, opacity: 0.93 });
-  f.mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
-  f.edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: '#333' }));
+  const geo = f.shape === 'circle' ? new THREE.CylinderGeometry(0.5, 0.5, 1, 48) : new THREE.BoxGeometry(1, 1, 1);
+  f.mesh = new THREE.Mesh(geo, mat);
+  f.edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: '#333' }));
   f.mesh.add(f.edges);
   f.mesh.userData.f = f;
   fGroup.add(f.mesh);
@@ -424,7 +431,7 @@ function refreshMesh(f) {
   f.mesh.scale.set((r.x2 - r.x1) * S, f.h * S, (r.z2 - r.z1) * S);
   f.mesh.position.set(f.x * S, f.h / 2 * S, f.z * S);
   if (f.label) { fGroup.remove(f.label); f.label.material.map.dispose(); f.label.material.dispose(); }
-  f.label = makeLabel(`${f.name}\n${f.w}×${f.d}×${f.h}`, { size: 0.1 });
+  f.label = makeLabel(`${f.name}\n${sizeText(f)}`, { size: 0.1 });
   f.label.position.set(f.x * S, (f.h + 180) * S, f.z * S);
   fGroup.add(f.label);
 }
@@ -468,29 +475,71 @@ function doorGap(r, d) {
   }
   return m;
 }
+// ---------- 원형 가구 ----------
+function isCir(f) { return f.shape === 'circle'; }
+function sizeText(f) { return isCir(f) ? `⌀${f.w} × 높이 ${f.h}` : `${f.w}×${f.d}×${f.h}`; }
+function shapeOf(f) { return isCir(f) ? { c: 1, x: f.x, z: f.z, r: f.w / 2 } : { c: 0, ...rectOf(f) }; }
+function asRect(o) { return { c: 0, x1: o.x1, x2: o.x2, z1: o.z1, z2: o.z2 }; }
+function cirRectHit(c, o) {
+  const dx = Math.max(o.x1 - c.x, 0, c.x - o.x2), dz = Math.max(o.z1 - c.z, 0, c.z - o.z2);
+  return Math.hypot(dx, dz) < c.r - EPS;
+}
+function hitShape(a, b) {
+  if (!a.c && !b.c) return overlap(a, b);
+  if (a.c && b.c) return Math.hypot(a.x - b.x, a.z - b.z) < a.r + b.r - EPS;
+  return a.c ? cirRectHit(a, b) : cirRectHit(b, a);
+}
+function hitDoor(f, d) {
+  if (!isCir(f)) return doorHit(rectOf(f), d);
+  const c = shapeOf(f);
+  if (inSector(c.x, c.z, d)) return true;
+  for (const [x, z] of sectorPoints(d)) if (Math.hypot(x - c.x, z - c.z) < c.r - EPS) return true;
+  for (let i = 0; i < 64; i++) { const a = Math.PI * 2 * i / 64; if (inSector(c.x + Math.cos(a) * (c.r - EPS), c.z + Math.sin(a) * (c.r - EPS), d)) return true; }
+  return false;
+}
+function doorGapF(f, d) {
+  if (!isCir(f)) return doorGap(rectOf(f), d);
+  const c = shapeOf(f); let m = Infinity;
+  for (const [x, z] of sectorPoints(d)) m = Math.min(m, Math.max(0, Math.hypot(x - c.x, z - c.z) - c.r));
+  return m;
+}
+// 왼쪽(-x)·오른쪽(+x)으로 밀었을 때 닿기까지 거리
+function hGap(a, b) {
+  const out = [Infinity, Infinity];
+  const put = (g, side) => { if (g >= -EPS) out[side] = Math.min(out[side], g); };
+  if (!a.c && !b.c) {
+    if (b.z1 < a.z2 - EPS && b.z2 > a.z1 + EPS) {
+      if (b.x2 <= a.x1 + EPS) put(a.x1 - b.x2, 0);
+      if (b.x1 >= a.x2 - EPS) put(b.x1 - a.x2, 1);
+    }
+  } else if (a.c && b.c) {
+    const R = a.r + b.r, dz = Math.abs(a.z - b.z);
+    if (dz < R - EPS) { const h = Math.sqrt(R * R - dz * dz); if (b.x < a.x) put(a.x - b.x - h, 0); else put(b.x - a.x - h, 1); }
+  } else if (a.c) {
+    const dz = Math.max(b.z1 - a.z, 0, a.z - b.z2);
+    if (dz < a.r - EPS) { const h = Math.sqrt(a.r * a.r - dz * dz); if (b.x2 <= a.x - h + EPS) put(a.x - h - b.x2, 0); if (b.x1 >= a.x + h - EPS) put(b.x1 - a.x - h, 1); }
+  } else {
+    const dz = Math.max(a.z1 - b.z, 0, b.z - a.z2);
+    if (dz < b.r - EPS) { const h = Math.sqrt(b.r * b.r - dz * dz); if (b.x + h <= a.x1 + EPS) put(a.x1 - b.x - h, 0); if (b.x - h >= a.x2 - EPS) put(b.x - h - a.x2, 1); }
+  }
+  return out;
+}
+function swapXZ(s) { return s.c ? { c: 1, x: s.z, z: s.x, r: s.r } : { c: 0, x1: s.z1, x2: s.z2, z1: s.x1, z2: s.x2 }; }
 function check(f) {
   if (!isInside(f)) return { state: 'out', hits: [] };
-  const r = rectOf(f), hits = new Set();
-  for (const o of solidsFor(f)) if (overlap(r, o)) hits.add(o.kind === 'glass' ? o.name : o.kind === 'fix' ? o.name : '벽');
-  for (const d of doors) if (doorHit(r, d)) hits.add(d.name + ' 열림');
-  for (const g of items) if (g !== f && isInside(g) && overlap(r, rectOf(g))) hits.add(g.name);
+  const s = shapeOf(f), hits = new Set();
+  for (const o of solidsFor(f)) if (hitShape(s, asRect(o))) hits.add(o.kind === 'glass' ? o.name : o.kind === 'fix' ? o.name : '벽');
+  for (const d of doors) if (hitDoor(f, d)) hits.add(d.name + ' 열림');
+  for (const g of items) if (g !== f && isInside(g) && hitShape(s, shapeOf(g))) hits.add(g.name);
   return { state: hits.size ? 'bad' : 'ok', hits: [...hits] };
 }
 function dists(f) {
-  const r = rectOf(f);
-  const obs = [...solidsFor(f), ...items.filter(g => g !== f && isInside(g)).map(rectOf)];
+  const s = shapeOf(f), sw = swapXZ(s);
+  const obs = [...solidsFor(f).map(asRect), ...items.filter(g => g !== f && isInside(g)).map(shapeOf)];
   const out = { L: Infinity, R: Infinity, U: Infinity, D: Infinity };
   for (const o of obs) {
-    const zOv = o.z1 < r.z2 - EPS && o.z2 > r.z1 + EPS;
-    const xOv = o.x1 < r.x2 - EPS && o.x2 > r.x1 + EPS;
-    if (zOv) {
-      if (o.x2 <= r.x1 + EPS) out.L = Math.min(out.L, r.x1 - o.x2);
-      if (o.x1 >= r.x2 - EPS) out.R = Math.min(out.R, o.x1 - r.x2);
-    }
-    if (xOv) {
-      if (o.z2 <= r.z1 + EPS) out.U = Math.min(out.U, r.z1 - o.z2);
-      if (o.z1 >= r.z2 - EPS) out.D = Math.min(out.D, o.z1 - r.z2);
-    }
+    const [l, r] = hGap(s, o); out.L = Math.min(out.L, l); out.R = Math.min(out.R, r);
+    const [u, d] = hGap(sw, swapXZ(o)); out.U = Math.min(out.U, u); out.D = Math.min(out.D, d);
   }
   for (const k in out) if (out[k] !== Infinity) out[k] = Math.max(0, Math.round(out[k]));
   return out;
@@ -537,6 +586,8 @@ function refreshUI() {
   paintAll();
   if (selected) {
     ui.sel.hidden = false;
+    $('sDl').hidden = isCir(selected); $('sWl').textContent = isCir(selected) ? '지름' : '가로';
+    $('bRot').hidden = isCir(selected);
     if (document.activeElement !== ui.sName) ui.sName.value = selected.name;
     if (document.activeElement !== ui.sW) ui.sW.value = selected.w;
     if (document.activeElement !== ui.sD) ui.sD.value = selected.d;
@@ -547,8 +598,8 @@ function refreshUI() {
     if (c.state !== 'out') {
       const d = dists(selected), r = rectOf(selected);
       let html = `벽·가구까지 (mm)<br>왼쪽 <b>${fmt(d.L)}</b> · 오른쪽 <b>${fmt(d.R)}</b><br>위(현관 쪽) <b>${fmt(d.U)}</b> · 아래(베란다 쪽) <b>${fmt(d.D)}</b>`;
-      for (const dr of doors) { const g = Math.round(doorGap(r, dr)); if (g > 0 && g < 1500) html += `<br>${dr.name} 열림까지 <b>${g}</b>`; }
-      html += `<br><span style="color:#888">놓인 크기 ${Math.round(r.x2 - r.x1)} × ${Math.round(r.z2 - r.z1)} (왼→오 × 위→아래)</span>`;
+      for (const dr of doors) { const g = Math.round(doorGapF(selected, dr)); if (g > 0 && g < 1500) html += `<br>${dr.name} 열림까지 <b>${g}</b>`; }
+      html += isCir(selected) ? `<br><span style="color:#888">원형 · 지름 ${selected.w}</span>` : `<br><span style="color:#888">놓인 크기 ${Math.round(r.x2 - r.x1)} × ${Math.round(r.z2 - r.z1)} (왼→오 × 위→아래)</span>`;
       ui.sDist.innerHTML = html;
     } else ui.sDist.innerHTML = '';
   } else ui.sel.hidden = true;
@@ -556,7 +607,7 @@ function refreshUI() {
   for (const f of items) {
     const b = document.createElement('button');
     const icon = f._c.state === 'ok' ? '✅' : f._c.state === 'bad' ? '⛔' : '📦';
-    b.textContent = `${icon} ${f.name} · ${f.w}×${f.d}×${f.h}`;
+    b.textContent = `${icon} ${f.name} · ${sizeText(f)}`;
     if (f === selected) b.className = 'sel';
     b.onclick = () => { select(f); };
     ui.list.appendChild(b);
@@ -567,20 +618,29 @@ function select(f) { selected = f; refreshUI(); }
 
 // 넣기 칸
 PRESETS.forEach((p, i) => { const o = document.createElement('option'); o.value = i; o.textContent = p.name === '직접 입력' ? '직접 입력' : `${p.name} (${p.w}×${p.d}×${p.h})`; $('aPre').appendChild(o); });
-function fillPreset() { const p = PRESETS[+$('aPre').value]; $('aName').value = p.name === '직접 입력' ? '' : p.name; $('aW').value = p.w; $('aD').value = p.d; $('aH').value = p.h; }
+function fillPreset() { const p = PRESETS[+$('aPre').value]; $('aName').value = p.name === '직접 입력' ? '' : p.name; $('aW').value = p.w; $('aD').value = p.d; $('aH').value = p.h; setShape('box'); }
+let addShape = 'box';
+function setShape(s) {
+  addShape = s;
+  $('shBox').classList.toggle('on', s === 'box'); $('shCir').classList.toggle('on', s === 'circle');
+  $('aDl').hidden = s === 'circle'; $('aWl').textContent = s === 'circle' ? '지름' : '가로';
+}
+$('shBox').onclick = () => setShape('box');
+$('shCir').onclick = () => setShape('circle');
 $('aPre').onchange = fillPreset; fillPreset();
 $('bAdd').onclick = () => {
-  const w = Math.max(50, +$('aW').value || 0), d = Math.max(50, +$('aD').value || 0), h = Math.max(10, +$('aH').value || 0);
+  const w = Math.max(50, +$('aW').value || 0), h = Math.max(10, +$('aH').value || 0);
+  const d = addShape === 'circle' ? w : Math.max(50, +$('aD').value || 0);
   const n = items.filter(g => !isInside(g)).length;
-  const f = addItem({ name: $('aName').value.trim() || '가구', w, d, h, x: 5500, z: 600 + (n % 3) * 1000, rot: 0 });
+  const f = addItem({ name: $('aName').value.trim() || '가구', w, d, h, x: 5500, z: 600 + (n % 3) * 1000, rot: 0, shape: addShape });
   save(); select(f);
 };
 function num(el, min) { const v = Math.round(+el.value); return v >= min ? v : null; }
 ui.sName.oninput = () => { if (!selected) return; selected.name = ui.sName.value || '가구'; refreshMesh(selected); save(); refreshUI(); };
 for (const [el, k, min] of [[ui.sW, 'w', 50], [ui.sD, 'd', 50], [ui.sH, 'h', 10]]) {
-  el.oninput = () => { if (!selected) return; const v = num(el, min); if (v == null) return; selected[k] = v; refreshMesh(selected); save(); refreshUI(); };
+  el.oninput = () => { if (!selected) return; const v = num(el, min); if (v == null) return; selected[k] = v; if (isCir(selected) && k === 'w') selected.d = v; refreshMesh(selected); save(); refreshUI(); };
 }
-$('bRot').onclick = () => { if (!selected) return; selected.rot ^= 1; refreshMesh(selected); save(); refreshUI(); };
+$('bRot').onclick = () => { if (!selected || isCir(selected)) return; selected.rot ^= 1; refreshMesh(selected); save(); refreshUI(); };
 $('bDel').onclick = () => { if (!selected) return; removeItem(selected); };
 function removeItem(f) {
   fGroup.remove(f.mesh); fGroup.remove(f.label);
