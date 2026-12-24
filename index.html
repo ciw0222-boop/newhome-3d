@@ -30,6 +30,8 @@
   .dist b { color: #1f5fbf; }
   #list button { display: block; width: 100%; text-align: left; margin-top: 4px; }
   #list button.sel { border-color: #f0b400; background: #fff8e1; }
+  .vlist button { display: block; width: 100%; text-align: left; margin-top: 4px; }
+  .vlist button.sel { border-color: #1f5fbf; background: #e8f0fc; font-weight: bold; }
   details { margin-top: 12px; font-size: 12px; color: #555; }
   details ul { padding-left: 18px; margin: 6px 0; line-height: 1.55; }
   .help { font-size: 12px; color: #666; line-height: 1.5; margin-top: 6px; }
@@ -89,6 +91,16 @@
   <section>
     <div class="t">넣은 가구</div>
     <div id="list"></div>
+  </section>
+
+  <section>
+    <div class="t">배치 안</div>
+    <div class="row">
+      <input id="vName" placeholder="안 이름 (예: 침대 창 쪽)" style="flex:1;width:auto;min-width:0">
+      <button id="bVSave">💾 지금 배치 저장</button>
+    </div>
+    <div id="vList" class="vlist"></div>
+    <div class="help" style="margin-top:4px">누르면 바로 그 배치로 바뀜 · 같은 이름으로 저장하면 덮어씀 · 이 기기 브라우저에 저장</div>
   </section>
 
   <section>
@@ -593,6 +605,39 @@ $('bPng').onclick = () => {
   document.body.appendChild(a); a.click(); a.remove();
   msg('✅ 그림 내려받음 (지금 화면 그대로)');
 };
+// 배치 안 (여러 개 저장 · 바로 보기)
+const VKEY = 'newhome3d_v9_versions';
+let curVer = null;
+function loadVers() { try { const v = JSON.parse(localStorage.getItem(VKEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+function saveVers(v) { try { localStorage.setItem(VKEY, JSON.stringify(v)); } catch (e) {} }
+function applyLayout(arr) {
+  for (const f of [...items]) { fGroup.remove(f.mesh); fGroup.remove(f.label); }
+  items = []; selected = null;
+  for (const o of arr) addItem(o);
+  save(); refreshUI();
+}
+function drawVers() {
+  const box = $('vList'); box.innerHTML = '';
+  const v = loadVers();
+  if (!v.length) { box.innerHTML = '<div class="help" style="margin:0">저장한 안 없음</div>'; return; }
+  for (const it of v) {
+    const b = document.createElement('button');
+    b.textContent = `${it.name} · ${it.n}개`;
+    if (it.name === curVer) b.className = 'sel';
+    b.onclick = () => { const l = decodeLayout(it.l); if (!l) { msg('이 안을 못 읽음'); return; } curVer = it.name; applyLayout(l); drawVers(); msg(`「${it.name}」 배치로 바꿈`); };
+    box.appendChild(b);
+  }
+}
+$('bVSave').onclick = () => {
+  const v = loadVers();
+  const name = $('vName').value.trim() || `안 ${v.length + 1}`;
+  const rec = { name, n: items.length, l: encodeLayout() };
+  const i = v.findIndex(x => x.name === name);
+  if (i >= 0) v[i] = rec; else v.push(rec);
+  saveVers(v); curVer = name; $('vName').value = ''; drawVers();
+  msg(i >= 0 ? `「${name}」 덮어씀` : `「${name}」 저장함`);
+};
+drawVers();
 $('bReset').onclick = () => {
   for (const f of [...items]) { fGroup.remove(f.mesh); fGroup.remove(f.label); }
   items = []; selected = null; try { localStorage.removeItem(KEY); } catch (e) {}
