@@ -104,7 +104,7 @@
       <button id="bVSave">💾 지금 배치 저장</button>
     </div>
     <div id="vList" class="vlist"></div>
-    <div class="help" style="margin-top:4px">누르면 바로 그 배치로 바뀜 · 같은 이름으로 저장하면 덮어씀 · 이 기기 브라우저에 저장</div>
+    <div class="help" style="margin-top:4px">누르면 바로 그 배치로 바뀜 · 같은 이름으로 저장하면 덮어씀 · <b>이 주소를 여는 모두에게 보임</b>(누구나 덮어쓸 수 있음) · <span id="vStat">공유 목록 불러오는 중…</span></div>
   </section>
 
   <section>
@@ -688,16 +688,53 @@ function drawVers() {
     box.appendChild(b);
   }
 }
-$('bVSave').onclick = () => {
-  const v = loadVers();
-  const name = $('vName').value.trim() || `안 ${v.length + 1}`;
+// 함께 보는 공유 목록 (textdb.dev · 주소를 아는 누구나 읽고 쓸 수 있음)
+const SHARE_URL = 'https://textdb.dev/api/data/newhome3d-ca527c51-de18-437e-8414-6317476ac0a6';
+function vStat(t) { $('vStat').textContent = t; }
+function cleanVers(v) { return Array.isArray(v) ? v.filter(x => x && typeof x.name === 'string' && typeof x.l === 'string') : []; }
+async function getShared() {
+  const r = await fetch(SHARE_URL + '?t=' + Date.now(), { cache: 'no-store' });
+  if (!r.ok) throw new Error('읽기 ' + r.status);
+  const s = (await r.text()).trim();
+  return s ? cleanVers(JSON.parse(s)) : [];
+}
+async function putShared(v) {
+  const r = await fetch(SHARE_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(v) });
+  if (!r.ok) throw new Error('쓰기 ' + r.status);
+}
+function sameVers(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+let firstPull = true;
+async function pullShared() {
+  try {
+    let v = await getShared();
+    if (firstPull) {
+      // 이 기기에만 있던 안은 처음 한 번 공유 목록에 올림
+      const add = loadVers().filter(x => !v.some(y => y.name === x.name));
+      if (add.length) { v = v.concat(add); await putShared(v); }
+      firstPull = false;
+    }
+    if (!sameVers(v, loadVers())) { saveVers(v); drawVers(); }
+    vStat(`공유 목록 ${v.length}개 · ${new Date().toTimeString().slice(0, 5)} 불러옴`);
+  } catch (e) { vStat('⚠️ 공유 목록을 못 불러옴 · 이 기기에 저장된 것만 보임'); }
+}
+$('bVSave').onclick = async () => {
+  const name = $('vName').value.trim() || `안 ${loadVers().length + 1}`;
   const rec = { name, n: items.length, l: encodeLayout() };
-  const i = v.findIndex(x => x.name === name);
-  if (i >= 0) v[i] = rec; else v.push(rec);
-  saveVers(v); curVer = name; $('vName').value = ''; drawVers();
-  msg(i >= 0 ? `「${name}」 덮어씀` : `「${name}」 저장함`);
+  const up = v => { v = v.slice(); const i = v.findIndex(x => x.name === name); if (i >= 0) v[i] = rec; else v.push(rec); return [v, i >= 0]; };
+  $('vName').value = ''; curVer = name;
+  let [lv, over] = up(loadVers()); saveVers(lv); drawVers();
+  msg('공유 목록에 저장하는 중…');
+  try {
+    const [sv, o2] = up(await getShared());
+    await putShared(sv); saveVers(sv); drawVers();
+    msg(o2 ? `「${name}」 덮어씀 · 모두에게 보임` : `「${name}」 저장함 · 모두에게 보임`);
+    vStat(`공유 목록 ${sv.length}개 · ${new Date().toTimeString().slice(0, 5)} 저장함`);
+  } catch (e) { msg(`⚠️ 공유 저장 실패 · 「${name}」은 이 기기에만 저장됨`); }
 };
 drawVers();
+pullShared();
+setInterval(() => { if (!document.hidden) pullShared(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pullShared(); });
 $('bReset').onclick = () => {
   for (const f of [...items]) { fGroup.remove(f.mesh); fGroup.remove(f.label); }
   items = []; selected = null; try { localStorage.removeItem(KEY); } catch (e) {}
